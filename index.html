@@ -423,6 +423,14 @@
 
     // Firebase Setup
     const appId = typeof __app_id !== 'undefined' ? __app_id : 'christinas-kitchen-app';
+    const firebaseConfig = {
+      apiKey: "AIzaSyD94zVWMENrTszhRvnDjgSowcKEPg-LY9U",
+      authDomain: "christinas-kitchen.firebaseapp.com",
+      projectId: "christinas-kitchen",
+      storageBucket: "christinas-kitchen.firebasestorage.app",
+      messagingSenderId: "255834954583",
+      appId: "1:255834954583:web:9f1edc3c1f4ee8466e7c12"
+    };
     let db = null;
     let auth = null;
     let userId = null;
@@ -430,11 +438,10 @@
 
     async function initFirebase() {
       try {
-        if (typeof __firebase_config === 'undefined') {
-          throw new Error('No cloud config');
-        }
-        const firebaseConfig = JSON.parse(__firebase_config);
-        const app = initializeApp(firebaseConfig);
+        const cfg = (typeof __firebase_config !== 'undefined' && __firebase_config)
+          ? JSON.parse(__firebase_config)
+          : firebaseConfig;
+        const app = initializeApp(cfg);
         db = getFirestore(app);
         auth = getAuth(app);
 
@@ -447,6 +454,37 @@
         userId = auth.currentUser?.uid;
         if (!userId) throw new Error('No user id');
         useCloud = true;
+
+        // Listen to user's recipes
+        const recipesCol = collection(db, 'artifacts', appId, 'users', userId, 'recipes');
+        onSnapshot(recipesCol, (snapshot) => {
+          if (snapshot.empty) {
+            seedSampleRecipes();
+          } else {
+            recipes = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
+            finishLoadingAndRender();
+          }
+        }, (err) => {
+          console.error('Recipes snapshot error:', err);
+          fallbackToMemory();
+        });
+
+        // Listen to user's meal plan
+        const planDoc = doc(db, 'artifacts', appId, 'users', userId, 'planner', 'weekly');
+        onSnapshot(planDoc, (snap) => {
+          if (snap.exists()) {
+            const data = snap.data();
+            mealPlan = data.days || {};
+            checkedGroceries = data.checked || {};
+          }
+          if (activeTab === 'planner') renderPlanner();
+        }, (err) => console.error('Planner snapshot error:', err));
+
+      } catch (e) {
+        console.error('Firebase init failed:', e);
+        fallbackToMemory();
+      }
+    }
 
         // Listen to user's recipes
         const recipesCol = collection(db, 'artifacts', appId, 'users', userId, 'recipes');
